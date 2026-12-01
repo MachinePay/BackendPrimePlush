@@ -20,6 +20,7 @@ import paymentRoutes from "./routes/payment.js";
 import * as paymentService from "./services/paymentService.js";
 import PDFDocument from "pdfkit";
 import superAdminRoutes from "./routes/superadmin.js";
+import { chaveIaConfere, USUARIO_IA } from "./middlewares/chaveIa.js";
 
 // Corrige importação para compatibilidade CommonJS/ESM
 // Se der erro, tente:
@@ -288,6 +289,7 @@ async function deductOrderStock(order, items, targetFor, conn = db) {
 
 // Payload do token se for de admin válido; null caso contrário.
 const getAdminTokenPayload = (req) => {
+  if (req.headers["x-api-key"]) return chaveIaConfere(req) ? { ...USUARIO_IA } : null;
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1];
   if (!token) return null;
@@ -1087,6 +1089,14 @@ app.get("/api/menu", async (req, res) => {
 // --- Middlewares de Autenticação e Autorização ---
 
 const authenticateToken = (req, res, next) => {
+  // Chave da IA Central (X-API-Key): entra como admin, sem login
+  if (req.headers["x-api-key"]) {
+    if (!chaveIaConfere(req)) {
+      return res.status(401).json({ error: "Chave inválida." });
+    }
+    req.user = { ...USUARIO_IA };
+    return next();
+  }
   const authHeader = req.headers["authorization"];
   const token = authHeader && authHeader.split(" ")[1]; // Formato: "Bearer TOKEN"
 
