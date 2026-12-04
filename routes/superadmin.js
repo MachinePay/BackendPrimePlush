@@ -149,7 +149,10 @@ router.get("/super-admin/receivables", superAdminAuth, async (req, res) => {
         const prodId = item.productId || item.id;
         let precoBruto = 0;
 
-        if (prodId) {
+        if (item.precoBrutoFixo) {
+          // Preço bruto gravado na hora da venda: não muda com o produto.
+          precoBruto = Number(item.precoBruto) || 0;
+        } else if (prodId) {
           const prod = await db("products").where({ id: prodId }).first();
           precoBruto = prod && prod.priceRaw ? parseFloat(prod.priceRaw) : 0;
         }

@@ -2026,6 +2026,7 @@ app.get(
       const periodDays = calculatePeriodDays();
 
       const getUnitCostByItem = (item) => {
+        if (item.precoBrutoFixo) return Number(item.precoBruto) || 0;
         const prodId = item.productId || item.id;
         if (!prodId) return 0;
         const meta = productMetaMap.get(String(prodId));
@@ -3523,11 +3524,16 @@ app.post("/api/orders", async (req, res) => {
         throw new Error("Pedido sem itens validos");
       }
 
+      // Preço bruto de cada produto no momento da venda: fica gravado no
+      // pedido para que mudar o preço depois não altere pedidos antigos.
+      const priceRawById = new Map();
+
       for (const item of requestedItems.values()) {
         const product = await trx("products").where({ id: item.id }).first();
         if (!product) {
           throw new Error(`Produto ${item.id} nao encontrado no estoque!`);
         }
+        priceRawById.set(String(item.id), Number(product.priceRaw) || 0);
 
         // Admin também reserva: o disponível (estoque - reservado) precisa
         // contar tudo que foi vendido e ainda não entregue, senão o aviso de
@@ -3575,13 +3581,16 @@ app.post("/api/orders", async (req, res) => {
         }
       }
 
-      // 3. Garante precoBruto em todos os itens
+      // 3. Grava o preço bruto da época em todos os itens (vem do banco,
+      // não do cliente). precoBrutoFixo marca que o valor é um snapshot.
       const itemsWithPrecoBruto = Array.isArray(items)
-        ? items.map((item) => ({
-            ...item,
-            precoBruto:
-              item.precoBruto !== undefined ? Number(item.precoBruto) : 0,
-          }))
+        ? items.map((item) => {
+            const key = String(item.productId || item.id);
+            const snapshot = priceRawById.has(key)
+              ? priceRawById.get(key)
+              : Number(item.precoBruto) || 0;
+            return { ...item, precoBruto: snapshot, precoBrutoFixo: true };
+          })
         : [];
 
       const newOrder = {
@@ -5970,7 +5979,11 @@ app.post(
           let precoBruto = 0;
           let precoVenda = 0;
           const prodId = item.productId || item.id;
-          if (prodId) {
+          if (item.precoBrutoFixo) {
+            // Valores da época da venda, gravados no pedido.
+            precoBruto = Number(item.precoBruto) || 0;
+            precoVenda = Number(item.price) || 0;
+          } else if (prodId) {
             const prod = await db("products").where({ id: prodId }).first();
             precoBruto = prod && prod.priceRaw ? parseFloat(prod.priceRaw) : 0;
             precoVenda = prod && prod.price ? parseFloat(prod.price) : 0;
